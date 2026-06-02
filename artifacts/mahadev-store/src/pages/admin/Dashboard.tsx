@@ -1,4 +1,11 @@
-import { useGetProductStats, useListProducts, useDeleteProduct, getGetProductStatsQueryKey, getListProductsQueryKey } from "@workspace/api-client-react";
+import {
+  useGetProductStats,
+  useListProducts,
+  useDeleteProduct,
+  useUpdateProduct,
+  getGetProductStatsQueryKey,
+  getListProductsQueryKey,
+} from "@workspace/api-client-react";
 import { Link } from "wouter";
 import { AuthGuard } from "@/components/admin/AuthGuard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,49 +15,46 @@ import { Badge } from "@/components/ui/badge";
 import { Package, Plus, Pencil, Trash2, CheckCircle2, XCircle } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
-import { getAdminHeaders } from "@/lib/api";
 
 export default function Dashboard() {
   const { data: stats } = useGetProductStats();
   const { data: products } = useListProducts();
   const queryClient = useQueryClient();
   const { toast } = useToast();
+
+  const invalidateAll = () => {
+    queryClient.invalidateQueries({ queryKey: getGetProductStatsQueryKey() });
+    queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
+  };
+
   const deleteMutation = useDeleteProduct({
     mutation: {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getGetProductStatsQueryKey() });
-        queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
+        invalidateAll();
         toast({ title: "Product deleted" });
-      }
-    }
+      },
+      onError: () => toast({ title: "Failed to delete product", variant: "destructive" }),
+    },
   });
 
-  const handleDelete = async (id: number) => {
+  const updateMutation = useUpdateProduct({
+    mutation: {
+      onSuccess: () => {
+        invalidateAll();
+        toast({ title: "Stock status updated" });
+      },
+      onError: () => toast({ title: "Error updating stock", variant: "destructive" }),
+    },
+  });
+
+  const handleDelete = (id: number) => {
     if (confirm("Are you sure you want to delete this product?")) {
-      deleteMutation.mutate({ id }, {
-        request: { headers: getAdminHeaders() }
-      });
+      deleteMutation.mutate({ id });
     }
   };
 
-  const toggleStock = async (id: number, currentStock: boolean) => {
-    try {
-      const res = await fetch(`/api/products/${id}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          ...getAdminHeaders()
-        },
-        body: JSON.stringify({ inStock: !currentStock })
-      });
-      if (!res.ok) throw new Error("Failed to update stock");
-      
-      queryClient.invalidateQueries({ queryKey: getGetProductStatsQueryKey() });
-      queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
-      toast({ title: "Stock status updated" });
-    } catch (err) {
-      toast({ title: "Error updating stock", variant: "destructive" });
-    }
+  const handleToggleStock = (id: number, currentStock: boolean) => {
+    updateMutation.mutate({ id, data: { inStock: !currentStock } });
   };
 
   return (
@@ -98,7 +102,7 @@ export default function Dashboard() {
       {/* Products Table */}
       <Card className="border-border">
         <CardHeader>
-          <CardTitle>Product Catalog</CardTitle>
+          <CardTitle>Product Catalog ({products?.length ?? 0} products)</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="overflow-x-auto">
@@ -117,12 +121,18 @@ export default function Dashboard() {
                 {products?.map((product) => (
                   <TableRow key={product.id}>
                     <TableCell>
-                      <div className="h-12 w-12 rounded-md overflow-hidden bg-muted">
-                        <img 
-                          src={product.imageUrl ? `/api/storage${product.imageUrl}` : "https://images.unsplash.com/photo-1583391733959-b2f249bd8d8d?q=80&w=200&auto=format&fit=crop"} 
-                          alt={product.name} 
-                          className="h-full w-full object-cover"
-                        />
+                      <div className="h-12 w-12 rounded-md overflow-hidden bg-muted shrink-0">
+                        {product.imageUrl ? (
+                          <img
+                            src={`/api/storage${product.imageUrl}`}
+                            alt={product.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="h-full w-full flex items-center justify-center text-muted-foreground text-xs">
+                            No img
+                          </div>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell>
@@ -132,7 +142,7 @@ export default function Dashboard() {
                     <TableCell>{product.category}</TableCell>
                     <TableCell className="font-medium">₹{product.price.toLocaleString("en-IN")}</TableCell>
                     <TableCell>
-                      <Badge 
+                      <Badge
                         variant={product.inStock ? "default" : "destructive"}
                         className={product.inStock ? "bg-green-500 hover:bg-green-600" : ""}
                       >
@@ -141,23 +151,30 @@ export default function Dashboard() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-2">
-                        <Button 
-                          variant="outline" 
+                        <Button
+                          variant="outline"
                           size="sm"
-                          onClick={() => toggleStock(product.id, product.inStock)}
+                          onClick={() => handleToggleStock(product.id, product.inStock)}
+                          disabled={updateMutation.isPending}
                         >
-                          Toggle Stock
+                          {product.inStock ? "Mark Out" : "Mark In"}
                         </Button>
-                        <Button variant="ghost" size="icon" asChild className="text-primary hover:text-primary hover:bg-primary/10">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          asChild
+                          className="text-primary hover:text-primary hover:bg-primary/10"
+                        >
                           <Link href={`/admin/products/${product.id}/edit`}>
                             <Pencil className="h-4 w-4" />
                           </Link>
                         </Button>
-                        <Button 
-                          variant="ghost" 
-                          size="icon" 
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           className="text-destructive hover:text-destructive hover:bg-destructive/10"
                           onClick={() => handleDelete(product.id)}
+                          disabled={deleteMutation.isPending}
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
@@ -165,10 +182,10 @@ export default function Dashboard() {
                     </TableCell>
                   </TableRow>
                 ))}
-                {products?.length === 0 && (
+                {(!products || products.length === 0) && (
                   <TableRow>
                     <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                      No products found. Add some to your catalog.
+                      No products yet. Click "Add New Product" to get started.
                     </TableCell>
                   </TableRow>
                 )}
