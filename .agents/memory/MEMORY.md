@@ -1,0 +1,3 @@
+- [Object Storage lib build fix](object-storage-web-build.md) — object-storage-web needs Uppy + React devDeps installed in the lib itself for composite tsc --build to succeed.
+- [Route ordering in Express 5](express5-route-order.md) — named static routes (e.g. /products/stats, /products/featured) must be declared before param routes (/products/:id) or they match as the param value.
+- [OpenAPI response schema naming](openapi-response-naming.md) — schemas named <OperationIdPascal>Response collide with Orval's auto-generated response types; use a different suffix like Result or Payload.
